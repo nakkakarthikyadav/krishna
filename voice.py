@@ -1,0 +1,329 @@
+"""Krishna hands-free voice assistant for Windows. Standard library only.
+
+Say "Krishna" and then a command, for example:
+  "Krishna, open WhatsApp"
+  "Krishna, open Instagram"
+  "Krishna, send a WhatsApp message to Ravi saying I will come at six"
+  "Krishna, open youtube.com"
+  "Krishna, search who won the cricket match yesterday"
+
+Listen: Windows built-in speech recognition (PowerShell System.Speech).
+Speak:  Windows built-in speech (SAPI).
+
+Run:  pythonw voice.py     (no window; start-krishna.vbs does this)
+      python voice.py      (shows the log; start-krishna.bat does this)
+"""
+
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent
+PS1 = APP_DIR / "voice_listen.ps1"
+HISTORY_FILE = APP_DIR / "data" / "voice_history.json"
+WAKE_WORDS = ("krishna", "krishnaa", "krishn", "krisna")
+
+
+def load_env_file() -> None:
+    env_path = APP_DIR / ".env"
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def log(text: str) -> None:
+    stamp = time.strftime("%H:%M:%S")
+    try:
+        print(f"[{stamp}] {text}", flush=True)
+    except Exception:
+        pass
+
+
+def agent_port() -> int:
+    try:
+        return int(os.environ.get("AGENT_PORT") or os.environ.get("PORT") or "8765")
+    except ValueError:
+        return 8765
+
+
+def api(path: str) -> str:
+    return f"http://127.0.0.1:{agent_port()}{path}"
+
+
+def auth_headers() -> dict:
+    headers = {}
+    password = (os.environ.get("AGENT_PASSWORD") or "").strip()
+    if password:
+        headers["X-Agent-Password"] = password
+    return headers
+
+
+def allow_commands() -> bool:
+    return (os.environ.get("KRISHNA_VOICE_ALLOW_COMMANDS") or "1").strip() != "0"
+
+
+# --------------------------------------------------------------------------
+# Server control
+# --------------------------------------------------------------------------
+
+def agent_up() -> bool:
+    try:
+        with urllib.request.urlopen(api("/health"), timeout=2) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def ensure_agent() -> bool:
+    if agent_up():
+        return True
+    log("Starting the Krishna server...")
+    flags = 0x08000000 if platform.system() == "Windows" else 0  # no extra window
+    try:
+        subprocess.Popen(
+            [sys.executable, str(APP_DIR / "agent.py")],
+            cwd=str(APP_DIR),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
+    except Exception as exc:
+        log(f"Could not start agent.py: {exc}")
+        return False
+    for _ in range(40):
+        time.sleep(0.5)
+        if agent_up():
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------
+# Speech output (Windows SAPI)
+# --------------------------------------------------------------------------
+
+def clean_for_speech(text: str) -> str:
+    text = str(text or "")
+    text = re.sub(r"```[\s\S]*?```", " code block. ", text)
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"[*_#>|]", " ", text)
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()
+
+
+def speak(text: str) -> None:
+    clean = clean_for_speech(text)
+    if not clean:
+        return
+    log("Krishna: " + clean)
+    if platform.system() != "Windows":
+        print(clean)
+        return
+    script = (
+        "Add-Type -AssemblyName System.Speech; "
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$s.Rate = 1; $s.Speak($env:KRISHNA_SPEAK_TEXT)"
+    )
+    env = dict(os.environ)
+    env["KRISHNA_SPEAK_TEXT"] = clean
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180,
+        )
+    except Exception as exc:
+        log(f"Speak failed: {exc}")
+
+
+# --------------------------------------------------------------------------
+# Chat with the local Krishna server
+# --------------------------------------------------------------------------
+
+def load_history() -> list:
+    try:
+        data = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_history(items: list) -> None:
+    try:
+        HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        HISTORY_FILE.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def ask(message: str, history: list) -> dict:
+    payload = json.dumps({
+        "message": message,
+        "history": history,
+        "allow_commands": allow_commands(),
+    }).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    headers.update(auth_headers())
+    req = urllib.request.Request(api("/api/chat"), data=payload, method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        try:
+            detail = json.loads(body).get("error") or body
+        except Exception:
+            detail = body
+        raise RuntimeError(f"Server error {exc.code}: {detail}")
+
+
+def send_command(command: str, history: list):
+    """Send one voice command. Returns (reply, history)."""
+    try:
+        data = ask(command, history)
+    except Exception:
+        # The server may have stopped. Start it again and retry once.
+        if not ensure_agent():
+            raise
+        data = ask(command, history)
+    new_history = data.get("history") or history
+    if len(new_history) > 30:
+        new_history = new_history[-30:]
+    save_history(new_history)
+    reply = (data.get("reply") or "").strip() or "I did that."
+    return reply, new_history
+
+
+# --------------------------------------------------------------------------
+# Wake word loop
+# --------------------------------------------------------------------------
+
+def start_listener():
+    return subprocess.Popen(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS1)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+
+
+def normalize(text: str) -> str:
+    low = re.sub(r"[^a-z0-9' ]", " ", text.lower())
+    return re.sub(r"\s+", " ", low).strip()
+
+
+def split_wake(text: str):
+    """Return (wake_found, rest_of_command)."""
+    low = " " + normalize(text) + " "
+    for word in WAKE_WORDS:
+        marker = " " + word + " "
+        idx = low.find(marker)
+        if idx >= 0:
+            rest = low[idx + len(marker):].strip()
+            return True, rest
+    return False, ""
+
+
+def main() -> int:
+    load_env_file()
+    if platform.system() != "Windows":
+        print("The Krishna wake word uses Windows speech recognition.")
+        print("On this system, start the web page instead: python agent.py")
+        return 1
+    if not PS1.exists():
+        print("voice_listen.ps1 is missing from this folder.")
+        return 1
+    if not ensure_agent():
+        print("Could not start the Krishna server. Run start-krishna.bat once to see the error.")
+        return 1
+
+    log("Krishna voice is listening. Say: Krishna, open WhatsApp.  Press Ctrl+C to stop.")
+    history = load_history()
+    armed = False
+    last_spoken = 0.0
+
+    try:
+        while True:
+            proc = start_listener()
+            try:
+                for raw in proc.stdout:
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    if line.startswith("READY|"):
+                        log("Microphone is ready.")
+                        continue
+                    if not line.startswith("REC|"):
+                        log("listener: " + line)
+                        continue
+                    text = line[4:].strip()
+                    if not text:
+                        continue
+                    # Ignore words that come back from Krishna's own voice.
+                    if time.monotonic() - last_spoken < 1.5:
+                        continue
+
+                    found, command = split_wake(text)
+                    if not found:
+                        if armed:
+                            armed = False
+                            command = normalize(text)
+                            found = bool(command)
+                    if not found:
+                        continue
+                    command = re.sub(r"^(please|hey|ok|okay|hi)\s+", "", command).strip()
+                    if not command:
+                        armed = True
+                        speak("Yes?")
+                        last_spoken = time.monotonic()
+                        continue
+
+                    log("You: " + command)
+                    try:
+                        reply, history = send_command(command, history)
+                    except Exception as exc:
+                        log(f"Error: {exc}")
+                        speak("Sorry, I could not reach my brain. Check the internet and the Gemini key.")
+                        last_spoken = time.monotonic()
+                        continue
+                    speak(reply)
+                    last_spoken = time.monotonic()
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+            rc = proc.wait()
+            try:
+                err = (proc.stderr.read() or "").strip()
+            except Exception:
+                err = ""
+            log(f"Listener stopped (code {rc}). {err[-300:]}")
+            if rc != 0 and err:
+                print(
+                    "Speech recognition did not start. Make sure Windows Speech (your language) is installed:\n"
+                    "Settings > Time and language > Speech. Trying again in 5 seconds..."
+                )
+            time.sleep(5)
+    except KeyboardInterrupt:
+        print("\nKrishna voice stopped.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

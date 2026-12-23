@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"action": "wait_for", "target": {"text": "Mess"}, "timeout": 30},
+    {"action": "click", "target": {"text": "Mess"}},
+    {"action": "wait_for", "target": {"text": "Lunch"}, "timeout": 20},
+    {"action": "click", "target": {"within": {"text": "Lunch"}, "role": "button", "name": "Book"}, "timeout": 15},
+    {"action": "assert_text", "value": "Booked", "timeout": 20},
+    {"action": "screenshot", "path": "data/spacebasic_last.png"}
+  ]
+}

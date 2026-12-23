@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krishna</title>
+<style>
+  :root {
+    --bg: #f5f6fa;
+    --panel: #ffffff;
+    --text: #1c2434;
+    --muted: #6b7688;
+    --border: #e2e6ee;
+    --accent: #2f6bff;
+    --accent-soft: #e8f0ff;
+    --user: #2f6bff;
+    --tool-bg: #eef3fb;
+    --danger: #c0392b;
+    --ok: #1a9a5b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #c3cad6; }
+  .dot.ok { background: var(--ok); }
+  .dot.bad { background: var(--danger); }
+  .spacer { flex: 1; }
+  .pill {
+    font-size: 12px; color: var(--muted); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px;
+    max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  button {
+    font: inherit; cursor: pointer; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .ghost { padding: 6px 12px; font-size: 13px; }
+  .ghost:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+
+  #chat {
+    flex: 1; overflow-y: auto; padding: 22px 16px;
+    display: flex; flex-direction: column; gap: 14px;
+    width: 100%; max-width: 900px; margin: 0 auto;
+  }
+  .msg { display: flex; flex-direction: column; max-width: 82%; }
+  .msg.user { align-self: flex-end; align-items: flex-end; }
+  .msg.assistant { align-self: flex-start; align-items: flex-start; }
+  .bubble {
+    padding: 11px 15px; border-radius: 16px; line-height: 1.55;
+    font-size: 15px; word-wrap: break-word; overflow-wrap: anywhere;
+    border: 1px solid var(--border); background: var(--panel);
+  }
+  .msg.user .bubble { background: var(--user); color: #fff; border-color: var(--user); border-bottom-right-radius: 4px; }
+  .msg.assistant .bubble { border-bottom-left-radius: 4px; }
+  .bubble p { margin: 0 0 8px; }
+  .bubble p:last-child { margin-bottom: 0; }
+  .bubble pre {
+    background: #0f172a; color: #e6edf7; padding: 12px; border-radius: 10px;
+    overflow-x: auto; font-size: 13px; margin: 8px 0;
+  }
+  .bubble code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13.5px; }
+  .bubble :not(pre) > code { background: var(--accent-soft); padding: 1px 5px; border-radius: 5px; }
+  .bubble ul, .bubble ol { margin: 6px 0; padding-left: 22px; }
+  .bubble a { color: var(--accent); }
+  .msg.user .bubble a { color: #fff; }
+  .msg.error .bubble { border-color: #f1b7b0; background: #fff4f2; color: var(--danger); }
+
+  .tools { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; max-width: 100%; }
+  .tool {
+    font-size: 12px; background: var(--tool-bg); border: 1px solid #d9e4f7;
+    border-radius: 8px; padding: 5px 9px; color: #3a4a66;
+  }
+  .tool summary { cursor: pointer; list-style: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tool summary::before { content: "⚙ "; }
+  .tool[open] summary { margin-bottom: 5px; }
+  .tool pre { margin: 0; white-space: pre-wrap; font-size: 11.5px; max-height: 220px; overflow: auto; color: #33415c; }
+
+  .composer-wrap {
+    background: var(--panel); border-top: 1px solid var(--border);
+    padding: 12px 16px 16px;
+  }
+  .composer-inner { max-width: 900px; margin: 0 auto; }
+  .composer {
+    display: flex; gap: 8px; align-items: flex-end;
+    border: 1px solid var(--border); border-radius: 16px; padding: 8px;
+    background: var(--bg);
+  }
+  .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(47,107,255,.12); }
+  #input {
+    flex: 1; resize: none; border: 0; outline: 0; background: transparent;
+    font: inherit; font-size: 15px; padding: 8px 6px; max-height: 160px; color: var(--text);
+  }
+  .icon-btn {
+    width: 42px; height: 42px; display: grid; place-items: center;
+    font-size: 18px; flex: none; background: var(--panel);
+  }
+  .icon-btn:hover:not(:disabled) { border-color: var(--accent); }
+  #mic.recording { background: #ffe9e6; border-color: var(--danger); color: var(--danger); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(192,57,43,.15); } }
+  #send {
+    background: var(--accent); color: #fff; border-color: var(--accent);
+    padding: 0 18px; height: 42px; font-weight: 600; flex: none;
+  }
+  .options { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 9px; font-size: 13px; color: var(--muted); padding: 0 4px; }
+  .options label { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  .options input { accent-color: var(--accent); width: 15px; height: 15px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; padding: 0 4px; }
+
+  #toasts { position: fixed; top: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+  .toast {
+    background: #fff8e1; border: 1px solid #f0d48a; border-radius: 12px;
+    padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.12); max-width: 320px; font-size: 14px;
+  }
+  .toast strong { display: block; margin-bottom: 3px; color: #8a6100; }
+  .typing { display: inline-flex; gap: 4px; padding: 4px 2px; }
+  .typing span { width: 7px; height: 7px; border-radius: 50%; background: #9aa6b8; animation: blink 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay: .2s; }
+  .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+  @media (max-width: 600px) {
+    .msg { max-width: 94%; }
+    .pill { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Krishna</h1>
+  <div class="status"><span id="dot" class="dot"></span><span id="statusText">Checking…</span></div>
+  <div class="spacer"></div>
+  <span id="workdirPill" class="pill" title="Allowed folder for file tools"></span>
+  <button id="newChat" class="ghost">New chat</button>
+</header>
+
+<main id="chat"></main>
+
+<div class="composer-wrap">
+  <div class="composer-inner">
+    <div class="composer">
+      <button id="mic" class="icon-btn" title="Speak to the agent">🎤</button>
+      <textarea id="input" rows="1" placeholder="Ask Krishna anything… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button id="send">Send</button>
+    </div>
+    <div class="options">
+      <label><input type="checkbox" id="speakToggle" checked> Speak answers</label>
+      <label><input type="checkbox" id="commandsToggle"> Allow commands (PowerShell)</label>
+      <label><input type="checkbox" id="autoSendToggle" checked> Send after voice</label>
+    </div>
+    <div class="hint" id="hint"></div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const HISTORY_KEY = "krishna_history_v1";
+  const NOTIFIED_KEY = "krishna_notified_reminders_v1";
+  const PASSWORD_KEY = "krishna_password";
+  const $ = (id) => document.getElementById(id);
+  const chatEl = $("chat");
+  const inputEl = $("input");
+  const sendBtn = $("send");
+  const micBtn = $("mic");
+  const speakToggle = $("speakToggle");
+  const commandsToggle = $("commandsToggle");
+  const autoSendToggle = $("autoSendToggle");
+  const hintEl = $("hint");
+
+  let history = loadHistory();
+  let busy = false;
+  let agentPassword = "";
+  try { agentPassword = localStorage.getItem(PASSWORD_KEY) || ""; } catch (e) {}
+
+  function apiHeaders(extra) {
+    const h = Object.assign({}, extra || {});
+    if (agentPassword) h["X-Agent-Password"] = agentPassword;
+    return h;
+  }
+  async function askPassword() {
+    const p = window.prompt("Krishna needs the password. Type the AGENT_PASSWORD value:");
+    if (p) {
+      agentPassword = p.trim();
+      try { localStorage.setItem(PASSWORD_KEY, agentPassword); } catch (e) {}
+      return true;
+    }
+    return false;
+  }
+  async function chatRequest(payload) {
+    const opts = () => ({
+      method: "POST",
+      headers: apiHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(payload)
+    });
+    let res = await fetch("/api/chat", opts());
+    if (res.status === 401) {
+      if (await askPassword()) res = await fetch("/api/chat", opts());
+    }
+    return res;
+  }
+
+  // ---------------- storage ----------------
+  function loadHistory() {
+    try { return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; } catch (e) { return []; }
+  }
+  function saveHistory() {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch (e) {}
+  }
+  function loadNotified() {
+    try { return new Set(JSON.parse(localStorage.getItem(NOTIFIED_KEY)) || []); } catch (e) { return new Set(); }
+  }
+  function saveNotified(set) {
+    try { localStorage.setItem(NOTIFIED_KEY, JSON.stringify(Array.from(set))); } catch (e) {}
+  }
+
+  // ---------------- markdown ----------------
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function inlineMd(s) {
+    return s
+      .replace(/`([^`\n]+)`/g, (m, c) => "<code>" + c + "</code>")
+      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  }
+  function renderMarkdown(raw) {
+    const parts = String(raw || "").split(/```/);
+    let html = "";
+    parts.forEach((part, i) => {
+      if (i % 2 === 1) {
+        const body = part.replace(/^[a-zA-Z0-9_+-]*\n/, "");
+        html += "<pre><code>" + escapeHtml(body.replace(/\n$/, "")) + "</code></pre>";
+        return;
+      }
+      const lines = escapeHtml(part).split("\n");
+      let list = null;
+      let para = [];
+      const flushPara = () => {
+        if (para.length) { html += "<p>" + inlineMd(para.join("<br>")) + "</p>"; para = []; }
+      };
+      const closeList = () => { if (list) { html += "</" + list + ">"; list = null; } };
+      for (const line of lines) {
+        const ul = line.match(/^\s*[-*]\s+(.*)$/);
+        const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+        if (ul || ol) {
+          flushPara();
+          const type = ul ? "ul" : "ol";
+          if (list !== type) { closeList(); html += "<" + type + ">"; list = type; }
+          html += "<li>" + inlineMd((ul || ol)[1]) + "</li>";
+        } else if (/^\s*#{1,4}\s+/.test(line)) {
+          flushPara(); closeList();
+          html += "<p><strong>" + inlineMd(line.replace(/^\s*#{1,4}\s+/, "")) + "</strong></p>";
+        } else if (line.trim() === "") {
+          flushPara(); closeList();
+        } else {
+          closeList(); para.push(line);
+        }
+      }
+      flushPara(); closeList();
+    });
+    return html;
+  }
+
+  // ---------------- chat UI ----------------
+  function scrollToBottom() { chatEl.scrollTop = chatEl.scrollHeight; }
+
+  function addMessage(role, text, opts) {
+    opts = opts || {};
+    const wrap = document.createElement("div");
+    wrap.className = "msg " + role + (opts.error ? " error" : "");
+    if (opts.toolLog && opts.toolLog.length) {
+      const tools = document.createElement("div");
+      tools.className = "tools";
+      opts.toolLog.forEach((t) => {
+        const d = document.createElement("details");
+        d.className = "tool";
+        const s = document.createElement("summary");
+        s.textContent = t.name + "(" + summarizeArgs(t.args) + ")";
+        const pre = document.createElement("pre");
+        let resultText = JSON.stringify(t.result, null, 2);
+        if (resultText.length > 3000) resultText = resultText.slice(0, 3000) + "\n…";
+        pre.textContent = resultText;
+        d.appendChild(s); d.appendChild(pre);
+        tools.appendChild(d);
+      });
+      wrap.appendChild(tools);
+    }
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    if (role === "user") bubble.textContent = text;
+    else bubble.innerHTML = renderMarkdown(text);
+    wrap.appendChild(bubble);
+    chatEl.appendChild(wrap);
+    scrollToBottom();
+    return wrap;
+  }
+
+  function summarizeArgs(args) {
+    try {
+      let s = JSON.stringify(args || {});
+      if (s === "{}") return "";
+      if (s.length > 70) s = s.slice(0, 67) + "…";
+      return s.slice(1, -1);
+    } catch (e) { return ""; }
+  }
+
+  function showTyping() {
+    const wrap = document.createElement("div");
+    wrap.className = "msg assistant";
+    wrap.id = "typingMsg";
+    wrap.innerHTML = '<div class="bubble"><span class="typing"><span></span><span></span><span></span></span></div>';
+    chatEl.appendChild(wrap);
+    scrollToBottom();
+  }
+  function hideTyping() { const el = $("typingMsg"); if (el) el.remove(); }
+
+  function setBusy(state) {
+    busy = state;
+    sendBtn.disabled = state;
+    inputEl.disabled = state;
+  }
+
+  function autoGrow() {
+    inputEl.style.height = "auto";
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + "px";
+  }
+
+  async function send() {
+    const text = inputEl.value.trim();
+    if (!text || busy) return;
+    inputEl.value = "";
+    autoGrow();
+    addMessage("user", text);
+    history.push({ role: "user", parts: [{ text: text }] });
+    saveHistory();
+    setBusy(true);
+    showTyping();
+    try {
+      const res = await chatRequest({
+        message: text,
+        history: history,
+        allow_commands: commandsToggle.checked
+      });
+      const data = await res.json().catch(() => ({}));
+      hideTyping();
+      if (!res.ok) {
+        addMessage("assistant", data.error || ("Request failed (" + res.status + ")."), { error: true });
+        return;
+      }
+      // Server returns the full updated conversation, so replace local history.
+      if (Array.isArray(data.history)) {
+        history = data.history;
+        saveHistory();
+      }
+      const reply = data.reply || "(no answer)";
+      addMessage("assistant", reply, { toolLog: data.tool_log || [] });
+      speak(stripForSpeech(reply));
+    } catch (err) {
+      hideTyping();
+      addMessage("assistant", "Cannot reach the agent server. Is it still running? (" + err.message + ")", { error: true });
+    } finally {
+      setBusy(false);
+      inputEl.focus();
+    }
+  }
+
+  // ---------------- voice output ----------------
+  function stripForSpeech(text) {
+    return String(text || "")
+      .replace(/```[\s\S]*?```/g, " code block. ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[*_#>|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  let voice = null;
+  function pickVoice() {
+    if (!("speechSynthesis" in window)) return;
+    const voices = speechSynthesis.getVoices();
+    if (!voices.length) return;
+    const lang = navigator.language || "en-US";
+    voice = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang && v.lang.startsWith(lang.slice(0, 2))) || voices[0];
+  }
+  if ("speechSynthesis" in window) {
+    pickVoice();
+    speechSynthesis.onvoiceschanged = pickVoice;
+  }
+  function speak(text, force) {
+    if (!("speechSynthesis" in window)) return;
+    if (!force && !speakToggle.checked) return;
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(clean);
+    if (voice) u.voice = voice;
+    u.lang = (voice && voice.lang) || navigator.language || "en-US";
+    u.rate = 1.02;
+    speechSynthesis.speak(u);
+  }
+
+  // ---------------- voice input ----------------
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  let recording = false;
+  let finalTranscript = "";
+
+  if (SR) {
+    recognition = new SR();
+    recognition.lang = navigator.language || "en-US";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      recording = true;
+      finalTranscript = "";
+      micBtn.classList.add("recording");
+      hintEl.textContent = "Listening… speak now.";
+    };
+    recognition.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const t = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalTranscript += t;
+        else interim += t;
+      }
+      inputEl.value = (finalTranscript + interim).trim();
+      autoGrow();
+    };
+    recognition.onerror = (event) => {
+      const map = {
+        "not-allowed": "Microphone access is blocked. Allow the microphone for this page in your browser settings.",
+        "no-speech": "I did not hear anything. Try again.",
+        "audio-capture": "No microphone found.",
+        "network": "Speech recognition needs an internet connection."
+      };
+      hintEl.textContent = map[event.error] || ("Voice error: " + event.error);
+    };
+    recognition.onend = () => {
+      recording = false;
+      micBtn.classList.remove("recording");
+      const text = inputEl.value.trim();
+      if (text && autoSendToggle.checked && finalTranscript.trim()) {
+        hintEl.textContent = "";
+        send();
+      } else if (text) {
+        hintEl.textContent = "Voice text is ready. Press Send or edit it first.";
+      } else {
+        hintEl.textContent = "";
+      }
+    };
+
+    micBtn.addEventListener("click", () => {
+      if (recording) { recognition.stop(); return; }
+      if ("speechSynthesis" in window) speechSynthesis.cancel();
+      try {
+        hintEl.textContent = "";
+        recognition.start();
+      } catch (e) {
+        hintEl.textContent = "Could not start the microphone: " + e.message;
+      }
+    });
+  } else {
+    micBtn.disabled = true;
+    micBtn.title = "Voice input is not supported in this browser. Use Microsoft Edge or Google Chrome.";
+    hintEl.textContent = "Voice input is not supported in this browser. Use Microsoft Edge or Google Chrome.";
+  }
+
+  // ---------------- reminders ----------------
+  function toast(title, text) {
+    const el = document.createElement("div");
+    el.className = "toast";
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    el.appendChild(strong);
+    el.appendChild(document.createTextNode(text));
+    el.onclick = () => el.remove();
+    $("toasts").appendChild(el);
+    setTimeout(() => el.remove(), 60000);
+  }
+
+  async function pollReminders() {
+    try {
+      const res = await fetch("/api/reminders", { headers: apiHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const now = Date.now();
+      const notified = loadNotified();
+      let changed = false;
+      for (const r of data.reminders || []) {
+        const due = Date.parse(r.due);
+        if (isNaN(due) || due > now) continue;
+        if (notified.has(r.id)) continue;
+        notified.add(r.id);
+        changed = true;
+        const title = "⏰ Reminder";
+        toast(title, r.text);
+        if ("Notification" in window && Notification.permission === "granted") {
+          try { new Notification(title, { body: r.text }); } catch (e) {}
+        }
+        speak("Reminder: " + r.text, true);
+        fetch("/api/reminders/done", {
+          method: "POST",
+          headers: apiHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ id: r.id })
+        }).catch(() => {});
+      }
+      if (changed) saveNotified(notified);
+    } catch (e) { /* server offline; ignore */ }
+  }
+
+  // ---------------- setup ----------------
+  async function loadStatus() {
+    try {
+      const res = await fetch("/api/status", { headers: apiHeaders() });
+      if (res.status === 401) {
+        $("dot").className = "dot bad";
+        $("statusText").textContent = "Password needed (it asks when you send a message)";
+        return;
+      }
+      const data = await res.json();
+      const dot = $("dot");
+      const txt = $("statusText");
+      if (data.has_key) {
+        dot.className = "dot ok";
+        txt.textContent = "Ready · " + (data.model || "Gemini");
+      } else {
+        dot.className = "dot bad";
+        txt.textContent = "Missing GEMINI_API_KEY in .env";
+      }
+      $("workdirPill").textContent = "Folder: " + data.workdir;
+      $("workdirPill").title = "Allowed folder for file tools: " + data.workdir;
+    } catch (e) {
+      $("dot").className = "dot bad";
+      $("statusText").textContent = "Server offline";
+    }
+  }
+
+  function restoreMessages() {
+    // Show only the simple text parts of the saved conversation.
+    for (const item of history) {
+      const parts = item.parts || [];
+      if (item.role === "user") {
+        const t = parts.filter((p) => "text" in p).map((p) => p.text).join("\n").trim();
+        if (t) addMessage("user", t);
+      } else if (item.role === "model") {
+        const t = parts.filter((p) => "text" in p && !p.thought).map((p) => p.text).join("\n").trim();
+        if (t) addMessage("assistant", t);
+      }
+    }
+  }
+
+  sendBtn.addEventListener("click", send);
+  inputEl.addEventListener("input", autoGrow);
+  inputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  $("newChat").addEventListener("click", () => {
+    if (busy) return;
+    history = [];
+    saveHistory();
+    chatEl.innerHTML = "";
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    addMessage("assistant", "New chat started. How can I help?");
+    inputEl.focus();
+  });
+  commandsToggle.addEventListener("change", () => {
+    if (commandsToggle.checked) {
+      toast("Commands are on", "The agent can now run PowerShell commands in your allowed folder. Turn this off when you do not need it.");
+    }
+  });
+
+  // Ask for notification permission on the first user action (browsers require it).
+  document.addEventListener("click", function askOnce() {
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+    document.removeEventListener("click", askOnce);
+  }, { once: true });
+
+  loadStatus();
+  restoreMessages();
+  if (!history.length) {
+    addMessage("assistant", "Hi! I am Krishna, your voice assistant. Say 'Krishna' and give a command on the laptop (for example 'Krishna, open WhatsApp'), or type here. I can open apps and websites, send WhatsApp messages to saved contacts, search the web, help with files and code, set reminders, book your Spacebasic lunch and control your WhatsApp and Instagram auto-replies.");
+  }
+  autoGrow();
+  inputEl.focus();
+  setInterval(pollReminders, 20000);
+  pollReminders();
+})();
+</script>
+</body>
+</html>

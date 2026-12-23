@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: krishna
+    runtime: python
+    plan: free
+    buildCommand: "mkdir -p cloud-files"
+    startCommand: "python agent.py"
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: AGENT_HOST
+        value: 0.0.0.0
+      - key: AGENT_ALLOW_REMOTE
+        value: "1"
+      - key: AGENT_OPEN_BROWSER
+        value: "0"
+      - key: KRISHNA_CLOUD
+        value: "1"
+      - key: AGENT_WORKDIR
+        value: cloud-files
+      - key: AGENT_PASSWORD
+        sync: false

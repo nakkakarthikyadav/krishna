@@ -1,0 +1,19 @@
+# Secrets and personal data - never push these
+.env
+data/agent_data.json
+data/autoreply.json
+data/contacts.json
+data/apps.json
+data/voice_history.json
+data/spacebasic_profile/
+data/spacebasic_log.txt
+data/spacebasic_last.png
+data/spacebasic_error.png
+cloud-files/
+
+# Python and editor junk
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
