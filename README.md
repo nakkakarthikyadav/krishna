@@ -133,7 +133,7 @@ See the exact deploy steps in the render.yaml file comments if Render asks for a
 ## Problems
 
 - **"Missing GEMINI_API_KEY in .env"**: open `.env`, paste the key, save, then close and start `start-krishna.bat` again.
-- **Gemini API error 429**: you hit the free-tier limit. Wait a minute and try again.
+- **Gemini API error 429**: you hit the free-tier limit. Krishna now tries the other Flash models first, because each model has its own free daily limit. If every model is out of quota, wait for the reset (the error shows the time) or use a new API key. If you want a fixed model, set `GEMINI_MODEL` in `.env` or in Render.
 - **Voice does not hear "Krishna"**: speak clearly, then pause. Check that Windows Speech is installed for your language: Settings > Time and language > Speech. Check the microphone in Settings > System > Sound.
 - **No sound when Krishna answers**: check the Windows volume and the default speakers.
 - **Microphone button does not work on the web page**: allow microphone access for the page in the browser, and use Edge or Chrome.

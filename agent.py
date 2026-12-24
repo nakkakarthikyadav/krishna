@@ -103,7 +103,7 @@ def _gemini_post(model: str, body: dict, timeout: int = 120) -> dict:
         raise GeminiError(f"Cannot reach the Gemini API: {exc.reason}") from exc
 
 
-_model_cache = {"resolved": False, "models": []}
+_model_cache = {"resolved": False, "models": [], "preferred": ""}
 
 
 def available_models() -> list:
@@ -141,6 +141,11 @@ def available_models() -> list:
     return models
 
 
+def _is_rate_limit(msg: str) -> bool:
+    low = msg.lower()
+    return " 429" in msg or "quota" in low or "rate limit" in low or "resource_exhausted" in low
+
+
 def generate(contents: list, system_text: str) -> dict:
     body = {
         "system_instruction": {"parts": [{"text": system_text}]},
@@ -149,17 +154,35 @@ def generate(contents: list, system_text: str) -> dict:
         "tool_config": {"function_calling_config": {"mode": "AUTO"}},
         "generation_config": {"temperature": 0.6},
     }
+    models = list(available_models())
+    preferred = _model_cache["preferred"]
+    if preferred and preferred in models:
+        models.remove(preferred)
+        models.insert(0, preferred)
     last_error = None
-    for model in available_models():
+    quota_error = None
+    for model in models:
         try:
-            return _gemini_post(model, body)
+            reply = _gemini_post(model, body)
+            _model_cache["preferred"] = model
+            return reply
         except GeminiError as exc:
             last_error = exc
             msg = str(exc)
-            # Try the next model only when this model is missing or not usable.
+            # Try the next model when this one is missing or not usable.
             if " 404" in msg or "not found" in msg.lower() or "not supported" in msg.lower():
                 continue
+            # Free-tier quotas are separate for each model. If this model is out of
+            # quota for today, try the next one before you give up.
+            if _is_rate_limit(msg):
+                quota_error = quota_error or exc
+                continue
             raise
+    if quota_error is not None:
+        raise GeminiError(
+            "All Gemini models have reached the free limit for now. "
+            "Wait for the limit to reset, or use a new API key. " + str(quota_error)
+        )
     raise last_error or GeminiError("No usable Gemini model found.")
 
 
@@ -267,7 +290,7 @@ def chat(message: str, history: list, allow_commands: bool) -> dict:
         "reply": final_text,
         "history": trim_history(contents),
         "tool_log": tool_log,
-        "model": available_models()[0] if available_models() else "",
+        "model": _model_cache["preferred"] or (available_models()[0] if available_models() else ""),
     }
 
 
