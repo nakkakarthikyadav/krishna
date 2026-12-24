@@ -335,9 +335,15 @@ class Handler(BaseHTTPRequestHandler):
         return allow_remote() or self.client_address[0] in LOCAL_CLIENTS
 
     def _authorized(self) -> bool:
-        """When AGENT_PASSWORD is set, API calls must send it in X-Agent-Password."""
+        """When AGENT_PASSWORD is set, API calls must send it in X-Agent-Password.
+
+        A call from this laptop itself (127.0.0.1) never needs the password.
+        The password protects the Render page and other remote clients only.
+        """
         password = access_password()
         if not password:
+            return True
+        if self.client_address[0] in LOCAL_CLIENTS:
             return True
         sent = (self.headers.get("X-Agent-Password") or "").strip()
         if not sent:

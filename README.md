@@ -27,6 +27,12 @@ Krishna is a private AI voice assistant that runs on your Windows laptop. Call i
 - "Krishna, book my Spacebasic lunch."
 - "Krishna, add a reminder at six to call mom."
 
+## Where should Krishna run?
+
+- **On your laptop (best for control):** Krishna can open apps, open websites, send WhatsApp messages, use your files and hear your voice. Use this copy for daily use.
+- **On Render (cloud):** only the chat page works. It cannot reach your laptop, so it cannot open apps or send WhatsApp messages. Use it only to chat from your phone or another device.
+- **The AI model does not run on your laptop.** Krishna sends your message to Google's Gemini service on the internet. Your laptop runs only a small Python program (no install needed) and needs an internet connection.
+
 ## What you need
 
 - Windows laptop (ARM or Intel). Python 3.10 or newer, from https://www.python.org/downloads/windows/
@@ -47,7 +53,7 @@ Krishna is a private AI voice assistant that runs on your Windows laptop. Call i
    - After this, just say **"Krishna, open Instagram"**. You do not need to open anything.
    - To stop it starting at login, run `remove-autostart.bat`.
    - To start it now without the window, double-click `start-krishna.vbs`.
-7. Optional: open http://127.0.0.1:8765 in Edge or Chrome for the chat page with the microphone button.
+7. Optional: open http://127.0.0.1:8765 in Edge or Chrome for the chat page with the microphone button. On the laptop this page does not ask for a password. `AGENT_PASSWORD` protects the Render page only.
 
 If you double-click `start-krishna.bat` and there is no `.env`, it creates one and opens Notepad for you.
 
