@@ -7,6 +7,7 @@ import platform
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -629,6 +630,12 @@ def _open_target(target: str) -> None:
     """Open a URL, URI, program or shortcut with the normal desktop launcher."""
     system = platform.system()
     if system == "Windows":
+        # os.startfile uses the Windows shell directly, so it is fast (no PowerShell start-up).
+        try:
+            os.startfile(target)  # type: ignore[attr-defined]
+            return
+        except OSError:
+            pass
         quoted = target.replace("'", "''")
         subprocess.Popen(
             ["powershell", "-NoProfile", "-Command", f"Start-Process '{quoted}'"],
@@ -654,60 +661,117 @@ def _has_uri_handler(scheme: str) -> bool:
         return False
 
 
+def _clean_app_name(text: str) -> str:
+    stem = re.sub(r"[^a-z0-9 ]", " ", str(text).lower())
+    return re.sub(r"\s+", " ", stem).strip()
+
+
+def _cache_load(name: str) -> dict:
+    path = APP_DIR / "data" / name
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("day") == time.strftime("%Y-%m-%d"):
+            return data
+    except Exception:
+        pass
+    return {}
+
+
+def _cache_save(name: str, payload: dict) -> None:
+    try:
+        path = APP_DIR / "data" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = dict(payload)
+        data["day"] = time.strftime("%Y-%m-%d")
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _start_menu_map() -> dict:
+    """All Start Menu shortcuts, looked up by cleaned name. Cached for the day."""
+    cached = _cache_load("start_menu_cache.json")
+    apps = cached.get("apps")
+    if isinstance(apps, dict):
+        return apps
+    apps = {}
+    if platform.system() == "Windows":
+        roots = []
+        program_data = os.environ.get("ProgramData")
+        app_data = os.environ.get("APPDATA")
+        if program_data:
+            roots.append(Path(program_data) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
+        if app_data:
+            roots.append(Path(app_data) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
+        for root in roots:
+            if not root.exists():
+                continue
+            try:
+                for lnk in root.rglob("*.lnk"):
+                    key = _clean_app_name(lnk.stem)
+                    if key and key not in apps:
+                        apps[key] = str(lnk)
+            except OSError:
+                continue
+    _cache_save("start_menu_cache.json", {"apps": apps})
+    return apps
+
+
 def _find_start_menu_shortcut(name: str):
-    if platform.system() != "Windows":
+    wanted = _clean_app_name(name)
+    if not wanted or platform.system() != "Windows":
         return None
-    roots = []
-    program_data = os.environ.get("ProgramData")
-    app_data = os.environ.get("APPDATA")
-    if program_data:
-        roots.append(Path(program_data) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
-    if app_data:
-        roots.append(Path(app_data) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
-    wanted = re.sub(r"[^a-z0-9 ]", "", name.lower()).strip()
-    wanted = re.sub(r"\s+", " ", wanted)
-    if not wanted:
-        return None
+    apps = _start_menu_map()
+    if wanted in apps:
+        return apps[wanted]
     best = None
-    for root in roots:
-        if not root.exists():
-            continue
+    for key, path in apps.items():
+        if wanted in key or key in wanted:
+            if best is None or len(key) < len(best[0]):
+                best = (key, path)
+    return best[1] if best else None
+
+
+def _start_apps_map() -> dict:
+    """All installed apps from Get-StartApps, looked up by cleaned name. Cached for the day."""
+    cached = _cache_load("start_apps_cache.json")
+    apps = cached.get("apps")
+    if isinstance(apps, dict):
+        return apps
+    apps = {}
+    if platform.system() == "Windows":
+        script = "Get-StartApps | ForEach-Object { $_.Name + '|' + $_.AppID }"
         try:
-            for lnk in root.rglob("*.lnk"):
-                stem = re.sub(r"[^a-z0-9 ]", "", lnk.stem.lower()).strip()
-                stem = re.sub(r"\s+", " ", stem)
-                if stem == wanted:
-                    return str(lnk)
-                if best is None and (wanted in stem or stem in wanted):
-                    best = str(lnk)
-        except OSError:
-            continue
-    return best
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", script],
+                capture_output=True, text=True, timeout=25,
+                encoding="utf-8", errors="replace",
+            )
+            for line in (proc.stdout or "").splitlines():
+                if "|" not in line:
+                    continue
+                app_name, app_id = line.split("|", 1)
+                key = _clean_app_name(app_name)
+                if key and key not in apps:
+                    apps[key] = app_id.strip()
+        except Exception:
+            return {}
+    _cache_save("start_apps_cache.json", {"apps": apps})
+    return apps
 
 
 def _start_apps_id(name: str):
     """Find any installed app (Start Menu, Store apps, games) by name."""
-    if platform.system() != "Windows":
+    wanted = _clean_app_name(name)
+    if not wanted or platform.system() != "Windows":
         return None
-    script = (
-        "$n = $env:KRISHNA_APP_NAME.ToLower(); "
-        "$apps = Get-StartApps; "
-        "$hit = $apps | Where-Object { $_.Name.ToLower() -eq $n } | Select-Object -First 1; "
-        "if (-not $hit) { $hit = $apps | Where-Object { $_.Name.ToLower().Contains($n) } | Select-Object -First 1 }; "
-        "if ($hit) { $hit.AppID }"
-    )
-    env = dict(os.environ)
-    env["KRISHNA_APP_NAME"] = name
-    try:
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", script],
-            capture_output=True, text=True, timeout=25, env=env,
-            encoding="utf-8", errors="replace",
-        )
-    except Exception:
-        return None
-    app_id = (proc.stdout or "").strip().splitlines()
-    return app_id[0].strip() if app_id and app_id[0].strip() else None
+    apps = _start_apps_map()
+    if wanted in apps:
+        return apps[wanted]
+    for key, app_id in apps.items():
+        if wanted in key:
+            return app_id
+    return None
 
 
 def t_open_app(name: str) -> dict:
@@ -930,13 +994,14 @@ def t_send_whatsapp_message(contact: str, message: str, auto_send: bool = True) 
     sent = False
     if auto_send and use_desktop:
         try:
-            _press_enter(6)
+            # Press Enter in the background, so Krishna can answer right away.
+            threading.Thread(target=_press_enter, args=(6,), daemon=True).start()
             sent = True
         except Exception:
             sent = False
 
     if sent:
-        note = "WhatsApp opened the chat and pressed Enter to send. Check WhatsApp to be sure it went out."
+        note = "WhatsApp opened the chat. Enter will be pressed in a few seconds to send. Check WhatsApp to be sure it went out."
     else:
         note = "WhatsApp opened with the message typed. Press Enter in WhatsApp to send it."
     return {

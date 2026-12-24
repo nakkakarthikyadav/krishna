@@ -14,6 +14,7 @@ Run:  pythonw voice.py     (no window; start-krishna.vbs does this)
       python voice.py      (shows the log; start-krishna.bat does this)
 """
 
+import difflib
 import json
 import os
 import platform
@@ -29,6 +30,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent
 PS1 = APP_DIR / "voice_listen.ps1"
 HISTORY_FILE = APP_DIR / "data" / "voice_history.json"
+LOG_FILE = APP_DIR / "data" / "voice_log.txt"
 WAKE_WORDS = ("krishna", "krishnaa", "krishn", "krisna")
 
 
@@ -49,8 +51,15 @@ def load_env_file() -> None:
 
 def log(text: str) -> None:
     stamp = time.strftime("%H:%M:%S")
+    line = f"[{stamp}] {text}"
     try:
-        print(f"[{stamp}] {text}", flush=True)
+        print(line, flush=True)
+    except Exception:
+        pass
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with LOG_FILE.open("a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d ") + line + "\n")
     except Exception:
         pass
 
@@ -233,15 +242,23 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", low).strip()
 
 
+def _is_wake_word(word: str) -> bool:
+    if word in WAKE_WORDS:
+        return True
+    # Speech recognition often writes the name a little differently (for example
+    # "Krishna's" or "Krishn"). Accept close matches too.
+    for base in ("krishna", "krishnaa", "krisna"):
+        if difflib.SequenceMatcher(None, word, base).ratio() >= 0.8:
+            return True
+    return False
+
+
 def split_wake(text: str):
     """Return (wake_found, rest_of_command)."""
-    low = " " + normalize(text) + " "
-    for word in WAKE_WORDS:
-        marker = " " + word + " "
-        idx = low.find(marker)
-        if idx >= 0:
-            rest = low[idx + len(marker):].strip()
-            return True, rest
+    words = normalize(text).split()
+    for i, word in enumerate(words):
+        if _is_wake_word(word):
+            return True, " ".join(words[i + 1:])
     return False, ""
 
 
@@ -300,6 +317,7 @@ def main() -> int:
                     command = re.sub(r"^(please|hey|ok|okay|hi)\s+", "", command).strip()
                     if not command:
                         armed = True
+                        last_spoken = time.monotonic()
                         speak("Yes?")
                         last_spoken = time.monotonic()
                         continue
@@ -309,9 +327,12 @@ def main() -> int:
                         reply, history = send_command(command, history)
                     except Exception as exc:
                         log(f"Error: {exc}")
+                        last_spoken = time.monotonic()
                         speak("Sorry, I could not reach my brain. Check the internet and the Gemini key.")
                         last_spoken = time.monotonic()
                         continue
+                    # Mark the time before and after speaking, so Krishna's own voice is ignored.
+                    last_spoken = time.monotonic()
                     speak(reply)
                     last_spoken = time.monotonic()
             finally:
@@ -323,10 +344,11 @@ def main() -> int:
             except Exception:
                 err = ""
             log(f"Listener stopped (code {rc}). {err[-300:]}")
-            if rc != 0 and err:
-                print(
-                    "Speech recognition did not start. Make sure Windows Speech (your language) is installed:\n"
-                    "Settings > Time and language > Speech. Trying again in 5 seconds..."
+            if rc != 0:
+                log(
+                    "Speech recognition did not start. Make sure Windows Speech is installed "
+                    "(Settings > Time and language > Speech). Or open the chat page in Chrome or Edge "
+                    "and turn on 'Hands-free (say Krishna)'. Trying again in 5 seconds..."
                 )
             time.sleep(5)
     except KeyboardInterrupt:

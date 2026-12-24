@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,7 +26,7 @@ import tools as agent_tools  # noqa: E402
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"]
 MAX_TOOL_ROUNDS = 8
-MAX_HISTORY_ITEMS = 40
+MAX_HISTORY_ITEMS = 30
 
 
 # --------------------------------------------------------------------------
@@ -78,7 +79,7 @@ class GeminiError(Exception):
     pass
 
 
-def _gemini_post(model: str, body: dict, timeout: int = 120) -> dict:
+def _gemini_post(model: str, body: dict, timeout: int = 60) -> dict:
     req = urllib.request.Request(
         api_url(model),
         data=json.dumps(body).encode("utf-8"),
@@ -104,6 +105,10 @@ def _gemini_post(model: str, body: dict, timeout: int = 120) -> dict:
 
 
 _model_cache = {"resolved": False, "models": [], "preferred": ""}
+# Models that failed (no quota, removed) are skipped for a while so later
+# answers do not wait on the same error again.
+_MODEL_COOLDOWN = {}
+THINKING = {"supported": None}  # None = not tried yet, True = turned off ok, False = not supported
 
 
 def available_models() -> list:
@@ -146,36 +151,64 @@ def _is_rate_limit(msg: str) -> bool:
     return " 429" in msg or "quota" in low or "rate limit" in low or "resource_exhausted" in low
 
 
-def generate(contents: list, system_text: str) -> dict:
-    body = {
+def _build_body(contents: list, system_text: str, thinking_off: bool) -> dict:
+    gen = {"temperature": 0.6}
+    if thinking_off:
+        # Turning off the model's long "thinking" step makes answers much faster.
+        gen["thinkingConfig"] = {"thinkingBudget": 0}
+    return {
         "system_instruction": {"parts": [{"text": system_text}]},
         "contents": contents,
         "tools": [{"function_declarations": agent_tools.TOOL_DECLARATIONS}],
         "tool_config": {"function_calling_config": {"mode": "AUTO"}},
-        "generation_config": {"temperature": 0.6},
+        "generation_config": gen,
     }
+
+
+def generate(contents: list, system_text: str) -> dict:
     models = list(available_models())
     preferred = _model_cache["preferred"]
     if preferred and preferred in models:
         models.remove(preferred)
         models.insert(0, preferred)
+    now = time.time()
+    ready = [m for m in models if _MODEL_COOLDOWN.get(m, 0) <= now]
+    if ready:
+        models = ready
     last_error = None
     quota_error = None
     for model in models:
+        thinking_off = THINKING["supported"] is not False
         try:
-            reply = _gemini_post(model, body)
+            reply = _gemini_post(model, _build_body(contents, system_text, thinking_off))
+            THINKING["supported"] = True if thinking_off else False
             _model_cache["preferred"] = model
             return reply
         except GeminiError as exc:
             last_error = exc
             msg = str(exc)
+            low = msg.lower()
+            if thinking_off and ("thinking" in low or "thinkingconfig" in low):
+                # This model does not take thinkingConfig. Send the call again without it.
+                THINKING["supported"] = False
+                try:
+                    reply = _gemini_post(model, _build_body(contents, system_text, False))
+                    _model_cache["preferred"] = model
+                    return reply
+                except GeminiError as exc2:
+                    last_error = exc2
+                    exc = exc2
+                    msg = str(exc)
+                    low = msg.lower()
             # Try the next model when this one is missing or not usable.
-            if " 404" in msg or "not found" in msg.lower() or "not supported" in msg.lower():
+            if " 404" in msg or "not found" in low or "not supported" in low:
+                _MODEL_COOLDOWN[model] = now + 6 * 3600
                 continue
             # Free-tier quotas are separate for each model. If this model is out of
             # quota for today, try the next one before you give up.
             if _is_rate_limit(msg):
                 quota_error = quota_error or exc
+                _MODEL_COOLDOWN[model] = now + 600
                 continue
             raise
     if quota_error is not None:
@@ -195,38 +228,44 @@ def system_prompt() -> str:
     sysname = platform.system()
     workdir = agent_tools.workdir()
     cloud = is_cloud()
+    if cloud:
+        where = (
+            "You are running in the CLOUD copy (Render). You cannot control the user's laptop here: "
+            "open_app, open_url, send_whatsapp_message, contacts and run_command do not work. "
+            "If the user asks you to open an app or use the laptop, answer: 'This is the cloud copy. "
+            "Open http://localhost:8765 on your laptop to let me control it.'\n"
+        )
+    else:
+        where = (
+            "You are running ON the user's laptop with full access. You can open any app or website, "
+            "send WhatsApp messages, read and write any file on any drive, and run PowerShell commands. "
+            "NEVER say you cannot control the laptop. Always call the tool first (open_app, open_url, "
+            "run_command, and so on), then tell the user what happened. Check the tool result.\n"
+        )
     return (
-        "You are Krishna, the user's personal AI voice assistant on their laptop. "
-        "You help with questions, files, coding, notes, reminders and daily tasks.\n"
-        "You can control the laptop: open apps (WhatsApp, Instagram and others), open websites, "
-        "send WhatsApp messages to saved contacts, search the web and read pages.\n"
-        "You have full access to the user's laptop. File tools can use any folder on any drive. "
-        "For anything without its own tool, use run_command with PowerShell.\n"
+        "You are Krishna, the user's personal AI voice assistant. "
+        "You help with questions, files, coding, notes, reminders, apps, websites and daily tasks. "
         "You can also book the user's Spacebasic lunch and control the user's WhatsApp and Instagram auto-reply bot.\n"
-        f"System: {sysname} {platform.release()} ({platform.machine()}).\n"
-        f"Home folder: {workdir}\n"
-        f"Running in the cloud (no laptop control): {'yes' if cloud else 'no'}\n"
+        + where
+        + f"System: {sysname} {platform.release()} ({platform.machine()}). Home folder: {workdir}\n"
         f"Local date and time right now: {now.strftime('%A, %Y-%m-%d %H:%M:%S %Z')}\n\n"
         "Rules:\n"
-        "- Use tools when they give a better or real answer. Do not guess about the user's files.\n"
-        "- Use full absolute paths (for example C:\\Users\\Name\\Desktop\\file.txt) when you call file tools.\n"
-        "- Call get_current_time before you set reminders so the date is right.\n"
+        "- Use a tool when it gives a real answer. Do not guess about the user's laptop or files.\n"
+        "- File tools use full absolute paths (for example C:\\Users\\Name\\Desktop\\file.txt).\n"
+        "- For anything without its own tool (open a file or folder, volume, brightness, screenshot, lock "
+        "screen, install an app, start or stop a program), run a PowerShell command with run_command.\n"
+        "- Open apps and websites: open_app for apps like WhatsApp, Instagram, Chrome, Notepad or Spotify; "
+        "open_url for websites.\n"
+        "- WhatsApp message: send_whatsapp_message with the contact name and text. If the contact is not "
+        "saved, ask for the phone number with the country code, save it with add_contact, then send.\n"
+        "- Looking something up: web_search, then fetch_url to read a page if needed.\n"
+        "- Spacebasic: spacebasic_book only when the user asks to book now or to test it. If a login is "
+        "needed, tell the user to run start-spacebasic-login.bat on the laptop.\n"
+        "- WhatsApp and Instagram auto-reply: call auto_reply_status first. Change settings only when asked. "
+        "send_message works only for a person who wrote to the user in the last 24 hours.\n"
         "- Before you delete or overwrite something, be sure the user asked for it.\n"
-        "- You can open or control almost anything on the laptop. If no tool fits (open a file or folder, "
-        "volume, brightness, screenshot, lock the screen, install an app, start a program), run a PowerShell "
-        "command with run_command.\n"
-        "- Open apps and websites: use open_app for apps like WhatsApp, Instagram, Chrome, Notepad or Spotify. "
-        "Use open_url for websites. Do not use open_url when open_app fits.\n"
-        "- WhatsApp message: call send_whatsapp_message with the contact name and the message text. "
-        "If the contact is not saved, ask the user for the phone number with the country code, "
-        "save it with add_contact, then send.\n"
-        "- Looking something up: use web_search, and fetch_url to read a page when needed.\n"
-        "- Spacebasic: call spacebasic_book only when the user asks to book now or to test it. "
-        "If it says a login is needed, tell the user to run start-spacebasic-login.bat on the laptop.\n"
-        "- WhatsApp and Instagram auto-reply: call auto_reply_status first. Change the auto-reply mode or messages only when the user asks. "
-        "send_message only works for a person who wrote to the user in the last 24 hours.\n"
-        "- Reply in the user's language. Keep answers short and clear, unless the user asks for detail.\n"
-        "- Your replies are read aloud, so avoid long tables and markdown when plain words are enough."
+        "- Reply in the user's language. Keep answers short: one or two sentences when spoken. "
+        "Avoid long tables and markdown when plain words are enough."
     )
 
 
@@ -252,8 +291,11 @@ def chat(message: str, history: list, allow_commands: bool) -> dict:
     system_text = system_prompt()
     tool_log = []
     final_text = ""
+    started = time.time()
+    rounds = 0
 
     for _ in range(MAX_TOOL_ROUNDS):
+        rounds += 1
         data = generate(contents, system_text)
         candidates = data.get("candidates") or []
         if not candidates:
@@ -290,6 +332,11 @@ def chat(message: str, history: list, allow_commands: bool) -> dict:
     else:
         final_text = "I stopped after several tool steps. Please ask again in smaller parts."
 
+    print(
+        f"[chat] {time.time() - started:.1f}s, model={_model_cache['preferred'] or '?'}, "
+        f"gemini_calls={rounds}, tools={len(tool_log)}",
+        flush=True,
+    )
     return {
         "reply": final_text,
         "history": trim_history(contents),

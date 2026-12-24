@@ -4,7 +4,9 @@ Krishna is a private AI voice assistant that runs on your Windows laptop. Call i
 
 ## What Krishna can do
 
-- Voice wake word: say **"Krishna"** and then your command. No window needs to be open **after the one-time setup**, because Krishna can start by itself at login.
+- Voice wake word: say **"Krishna"** and then your command. No window needs to be open **after the one-time setup**, because Krishna can start by itself at login. There are two ways to use voice:
+  - **Windows voice (`voice.py`)**: starts with `start-krishna.bat` and listens in the background.
+  - **Browser hands-free**: open the chat page in Microsoft Edge or Google Chrome, tick **Hands-free (say "Krishna")**, and allow the microphone. This also works when Windows Speech is not installed.
 - Laptop control: open apps (WhatsApp, Instagram, Chrome, Notepad, Calculator, Spotify and more), open websites, and send WhatsApp messages to saved contacts.
 - Look things up: search the web and read pages.
 - Chat: answer questions and explain things.
@@ -77,6 +79,8 @@ The agent can also open any app by its Start Menu name. To add your own app shor
 - Type in the box and press **Enter**. Use **Shift+Enter** for a new line.
 - Tap the **microphone** and speak. With "Send after voice" on, your words are sent when you stop speaking.
 - Turn on **Speak answers** to hear replies. Turn it off for silent use.
+- Turn on **Hands-free (say "Krishna")** to talk without clicking. Say "Krishna" and then your command. Say only "Krishna" and Krishna answers "Yes?" and waits for your command. Keep the tab open in Edge or Chrome.
+- The pill in the top bar shows the mode. "Full laptop access" means Krishna runs on your laptop. "Cloud copy · no laptop control" means you opened the Render page, which cannot use your laptop.
 - **Allow commands** lets Krishna run PowerShell commands on the laptop. It is on by default in the chat page, and on by default for voice.
 - Each tool call shows as a small box above the answer. Click it to see the arguments and the result.
 - **New chat** clears the conversation. Krishna keeps your notes and reminders.
@@ -85,8 +89,8 @@ The agent can also open any app by its Start Menu name. To add your own app shor
 
 - `agent.py` - the local web server, the Gemini chat loop and the tools bridge.
 - `tools.py` - the tools Krishna can use (files, commands, web, laptop control, WhatsApp, contacts, Spacebasic, auto-reply).
-- `voice.py` - the hands-free wake word loop ("Krishna ..."). It starts the server too.
-- `voice_listen.ps1` - Windows speech recognition helper for the wake word.
+- `voice.py` - the hands-free wake word loop ("Krishna ..."). It starts the server too and writes `data/voice_log.txt`.
+- `voice_listen.ps1` - Windows speech recognition helper for the wake word. It picks your Windows language and prints clear errors.
 - `static/index.html` - the chat page (voice input and speech output are here).
 - `autoreply.py`, `static/autoreply.html` - the WhatsApp and Instagram auto-reply bot.
 - `spacebasic.py` - the Spacebasic lunch booking bot.
@@ -141,7 +145,10 @@ See the exact deploy steps in the render.yaml file comments if Render asks for a
 
 - **"Missing GEMINI_API_KEY in .env"**: open `.env`, paste the key, save, then close and start `start-krishna.bat` again.
 - **Gemini API error 429**: you hit the free-tier limit. Krishna now tries the other Flash models first, because each model has its own free daily limit. If every model is out of quota, wait for the reset (the error shows the time) or use a new API key. If you want a fixed model, set `GEMINI_MODEL` in `.env` or in Render.
-- **Voice does not hear "Krishna"**: speak clearly, then pause. Check that Windows Speech is installed for your language: Settings > Time and language > Speech. Check the microphone in Settings > System > Sound.
+- **Answers are slow**: the voice window prints one line per answer, for example `[chat] 6.2s, model=..., gemini_calls=2, tools=1`. A large number of seconds with `gemini_calls` of 2 or more is normal, because Krishna must call the tool first. If every answer is slow, the free Gemini limit is probably used up: Krishna then tries each model in turn. Wait for the limit to reset or use a new key. Krishna turns off the model's long thinking step to answer faster.
+- **Krishna says it cannot use the laptop**: open http://localhost:8765 on the laptop itself (not the Render address, not the preview link). The pill in the top bar must say **Full laptop access**. Also keep **Allow commands (PowerShell)** ticked.
+- **Voice does not hear "Krishna"**: speak clearly, then pause. Check that Windows Speech is installed for your language: Settings > Time and language > Speech. Check the microphone in Settings > System > Sound. Look at `data/voice_log.txt` for the reason. If Windows voice still fails, use the hands-free mode in the chat page with Edge or Chrome.
+- **Windows voice window says "Speech recognition did not start"**: install the Speech language in Settings > Time and language > Speech, or use the hands-free mode in the chat page.
 - **No sound when Krishna answers**: check the Windows volume and the default speakers.
 - **Microphone button does not work on the web page**: allow microphone access for the page in the browser, and use Edge or Chrome.
 - **Reminders do not pop up**: the web page must stay open in the browser. Allow notifications when the browser asks.

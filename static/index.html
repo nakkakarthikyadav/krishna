@@ -161,6 +161,7 @@
     </div>
     <div class="options">
       <label><input type="checkbox" id="speakToggle" checked> Speak answers</label>
+      <label><input type="checkbox" id="handsFreeToggle"> Hands-free (say "Krishna")</label>
       <label><input type="checkbox" id="commandsToggle" checked> Allow commands (PowerShell)</label>
       <label><input type="checkbox" id="autoSendToggle" checked> Send after voice</label>
     </div>
@@ -183,6 +184,7 @@
   const sendBtn = $("send");
   const micBtn = $("mic");
   const speakToggle = $("speakToggle");
+  const handsFreeToggle = $("handsFreeToggle");
   const commandsToggle = $("commandsToggle");
   const autoSendToggle = $("autoSendToggle");
   const hintEl = $("hint");
@@ -407,6 +409,7 @@
     pickVoice();
     speechSynthesis.onvoiceschanged = pickVoice;
   }
+  let speaking = false;
   function speak(text, force) {
     if (!("speechSynthesis" in window)) return;
     if (!force && !speakToggle.checked) return;
@@ -417,6 +420,9 @@
     if (voice) u.voice = voice;
     u.lang = (voice && voice.lang) || navigator.language || "en-US";
     u.rate = 1.02;
+    u.onstart = () => { speaking = true; };
+    u.onend = () => { speaking = false; };
+    u.onerror = () => { speaking = false; };
     speechSynthesis.speak(u);
   }
 
@@ -439,6 +445,24 @@
       micBtn.classList.add("recording");
       hintEl.textContent = "Listening… speak now.";
     };
+    recognition.onend = () => {
+      recording = false;
+      micBtn.classList.remove("recording");
+      const text = inputEl.value.trim();
+      if (text && autoSendToggle.checked && finalTranscript.trim()) {
+        hintEl.textContent = "";
+        hfAwait = false;
+        send();
+      } else if (text) {
+        hintEl.textContent = "Voice text is ready. Press Send or edit it first.";
+      } else {
+        hintEl.textContent = "";
+      }
+      // Go back to hands-free listening if it was on.
+      if (hfOn && hfRec) {
+        try { hfRec.start(); } catch (e) {}
+      }
+    };
     recognition.onresult = (event) => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -458,23 +482,10 @@
       };
       hintEl.textContent = map[event.error] || ("Voice error: " + event.error);
     };
-    recognition.onend = () => {
-      recording = false;
-      micBtn.classList.remove("recording");
-      const text = inputEl.value.trim();
-      if (text && autoSendToggle.checked && finalTranscript.trim()) {
-        hintEl.textContent = "";
-        send();
-      } else if (text) {
-        hintEl.textContent = "Voice text is ready. Press Send or edit it first.";
-      } else {
-        hintEl.textContent = "";
-      }
-    };
-
     micBtn.addEventListener("click", () => {
       if (recording) { recognition.stop(); return; }
       if ("speechSynthesis" in window) speechSynthesis.cancel();
+      if (hfRec) { try { hfRec.abort(); } catch (e) {} }
       try {
         hintEl.textContent = "";
         recognition.start();
@@ -486,6 +497,140 @@
     micBtn.disabled = true;
     micBtn.title = "Voice input is not supported in this browser. Use Microsoft Edge or Google Chrome.";
     hintEl.textContent = "Voice input is not supported in this browser. Use Microsoft Edge or Google Chrome.";
+  }
+
+  // ---------------- hands-free wake word: say "Krishna" ----------------
+  let hfRec = null;
+  let hfOn = false;
+  let hfAwait = false;
+
+  function editDistance(a, b) {
+    const m = a.length, n = b.length;
+    const d = [];
+    for (let i = 0; i <= m; i++) d.push([i]);
+    for (let j = 0; j <= n; j++) d[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        d[i][j] = Math.min(
+          d[i - 1][j] + 1,
+          d[i][j - 1] + 1,
+          d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+        );
+      }
+    }
+    return d[m][n];
+  }
+
+  function findWake(text) {
+    const words = String(text || "").toLowerCase().replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim().split(" ");
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (!w) continue;
+      if (w === "krishna" || w === "krishnaa" || w === "krishn" || w === "krisna" || editDistance(w, "krishna") <= 1) {
+        return { found: true, rest: words.slice(i + 1).join(" ").trim() };
+      }
+    }
+    return { found: false, rest: "" };
+  }
+
+  function cleanCommand(s) {
+    return String(s || "").replace(/^(please|hey|ok|okay|hi)\s+/, "").trim();
+  }
+
+  function runHeardCommand(cmd) {
+    if (busy) return;
+    hintEl.textContent = "Heard: " + cmd;
+    inputEl.value = cmd;
+    autoGrow();
+    send();
+  }
+
+  function handleHeard(raw) {
+    if (busy || speaking) return;
+    const wake = findWake(raw);
+    if (wake.found) {
+      hfAwait = false;
+      const cmd = cleanCommand(wake.rest);
+      if (cmd) {
+        runHeardCommand(cmd);
+      } else {
+        hfAwait = true;
+        speak("Yes?", true);
+        hintEl.textContent = "Yes? Say your command now.";
+      }
+      return;
+    }
+    if (hfAwait) {
+      hfAwait = false;
+      const cmd = cleanCommand(raw);
+      if (cmd) runHeardCommand(cmd);
+    }
+  }
+
+  function startHandsFree() {
+    if (!SR) {
+      handsFreeToggle.checked = false;
+      hintEl.textContent = "Hands-free voice needs Microsoft Edge or Google Chrome.";
+      return;
+    }
+    stopHandsFree();
+    hfOn = true;
+    hfAwait = false;
+    try {
+      hfRec = new SR();
+      hfRec.lang = navigator.language || "en-US";
+      hfRec.continuous = true;
+      hfRec.interimResults = true;
+      hfRec.maxAlternatives = 1;
+      hfRec.onresult = (event) => {
+        if (busy || speaking) return;
+        let finalText = "";
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalText += t + " ";
+          else interim += t;
+        }
+        if (finalText.trim()) handleHeard(finalText);
+        else if (interim) hintEl.textContent = "Hands-free is on. Listening…";
+      };
+      hfRec.onerror = (event) => {
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          hintEl.textContent = "Microphone access is blocked. Allow the microphone for this page, then turn on Hands-free again.";
+          handsFreeToggle.checked = false;
+          hfOn = false;
+        } else if (event.error === "audio-capture") {
+          hintEl.textContent = "No microphone found.";
+          handsFreeToggle.checked = false;
+          hfOn = false;
+        }
+      };
+      hfRec.onend = () => {
+        if (!hfOn) return;
+        setTimeout(() => {
+          if (!hfOn || recording || !hfRec) return;
+          try { hfRec.start(); } catch (e) { /* already started */ }
+        }, 400);
+      };
+      hfRec.start();
+      hintEl.textContent = "Hands-free is on. Say 'Krishna' and then a command.";
+    } catch (e) {
+      hintEl.textContent = "Could not start hands-free voice: " + e.message;
+      handsFreeToggle.checked = false;
+      hfOn = false;
+    }
+  }
+
+  function stopHandsFree() {
+    hfOn = false;
+    hfAwait = false;
+    if (hfRec) {
+      try {
+        hfRec.onend = null;
+        hfRec.abort();
+      } catch (e) {}
+      hfRec = null;
+    }
   }
 
   // ---------------- reminders ----------------
@@ -550,8 +695,14 @@
         dot.className = "dot bad";
         txt.textContent = "Missing GEMINI_API_KEY in .env";
       }
-      $("workdirPill").textContent = "Full laptop access";
-      $("workdirPill").title = "Krishna can use any folder on the laptop. Home folder: " + data.workdir;
+      const pill = $("workdirPill");
+      if (data.cloud) {
+        pill.textContent = "Cloud copy · no laptop control";
+        pill.title = "This is the Render copy. Open http://localhost:8765 on your laptop to let Krishna control it.";
+      } else {
+        pill.textContent = "Full laptop access";
+        pill.title = "Krishna can use any folder on the laptop. Home folder: " + data.workdir;
+      }
     } catch (e) {
       $("dot").className = "dot bad";
       $("statusText").textContent = "Server offline";
@@ -590,6 +741,14 @@
     if (commandsToggle.checked) {
       toast("Commands are on", "Krishna can now run PowerShell commands on the laptop. Turn this off when you do not need it.");
     }
+  });
+  if (!SR) {
+    handsFreeToggle.disabled = true;
+    handsFreeToggle.parentElement.title = "Hands-free voice needs Microsoft Edge or Google Chrome.";
+  }
+  handsFreeToggle.addEventListener("change", () => {
+    if (handsFreeToggle.checked) startHandsFree();
+    else stopHandsFree();
   });
 
   // Ask for notification permission on the first user action (browsers require it).
