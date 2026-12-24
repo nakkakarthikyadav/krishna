@@ -31,6 +31,7 @@ APP_DIR = Path(__file__).resolve().parent
 PS1 = APP_DIR / "voice_listen.ps1"
 HISTORY_FILE = APP_DIR / "data" / "voice_history.json"
 LOG_FILE = APP_DIR / "data" / "voice_log.txt"
+AGENT_LOG_FILE = APP_DIR / "data" / "agent_log.txt"
 WAKE_WORDS = ("krishna", "krishnaa", "krishn", "krisna")
 
 
@@ -106,22 +107,37 @@ def ensure_agent() -> bool:
     flags = 0x08000000 if platform.system() == "Windows" else 0  # no extra window
     env = dict(os.environ)
     env["AGENT_OPEN_BROWSER"] = "0"  # voice.py opens the chat page once
+    out = None
     try:
+        # Keep the server output in a file so we can show the error if it fails.
+        AGENT_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        out = AGENT_LOG_FILE.open("w", encoding="utf-8")
         subprocess.Popen(
-            [sys.executable, str(APP_DIR / "agent.py")],
+            [sys.executable, "-u", str(APP_DIR / "agent.py")],
             cwd=str(APP_DIR),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
             creationflags=flags,
             env=env,
         )
     except Exception as exc:
         log(f"Could not start agent.py: {exc}")
         return False
+    finally:
+        if out:
+            out.close()
     for _ in range(40):
         time.sleep(0.5)
         if agent_up():
+            log("Server is running.")
             return True
+    try:
+        tail = AGENT_LOG_FILE.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-5:]
+    except Exception:
+        tail = []
+    log("The Krishna server did not start.")
+    for row in tail:
+        log("agent: " + row)
     return False
 
 

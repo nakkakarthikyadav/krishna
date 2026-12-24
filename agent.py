@@ -506,7 +506,13 @@ def main() -> None:
         port = int(os.environ.get("AGENT_PORT") or render_port or "8765")
     except ValueError:
         port = 8765
-    server = ThreadingHTTPServer((host, port), Handler)
+    try:
+        server = ThreadingHTTPServer((host, port), Handler)
+    except OSError as exc:
+        print(f"Could not start the Krishna server on port {port}: {exc}")
+        print("Port " + str(port) + " may be used by another program, or another Krishna is already running.")
+        print("Close the other window, or set AGENT_PORT=8766 in the .env file and start again.")
+        sys.exit(1)
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}"
     print("Krishna is running.")
     print(f"Open this address in your browser: {url}")
