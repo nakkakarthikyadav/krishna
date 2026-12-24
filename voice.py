@@ -226,10 +226,11 @@ def send_command(command: str, history: list):
 # --------------------------------------------------------------------------
 
 def start_listener():
+    # Errors go to stdout too, so they are logged at once and cannot block the pipe.
     return subprocess.Popen(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS1)],
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS1)],
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -262,6 +263,35 @@ def split_wake(text: str):
     return False, ""
 
 
+def open_chat_page() -> None:
+    """Open the chat page in Chrome or Edge when they exist, because they support voice input."""
+    url = api("/")
+    if platform.system() == "Windows":
+        candidates = [
+            os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+            os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+        ]
+        for exe in candidates:
+            if exe and os.path.exists(exe):
+                try:
+                    subprocess.Popen([exe, url])
+                    return
+                except Exception:
+                    pass
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return
+        except Exception:
+            pass
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
 def main() -> int:
     load_env_file()
     if platform.system() != "Windows":
@@ -276,10 +306,7 @@ def main() -> int:
         return 1
 
     log(f"Chat page: {api('/')}")
-    try:
-        webbrowser.open(api("/"))
-    except Exception:
-        pass
+    open_chat_page()
     log("Krishna voice is listening. Say: Krishna, open WhatsApp.  Press Ctrl+C to stop.")
     history = load_history()
     armed = False
@@ -294,7 +321,10 @@ def main() -> int:
                     if not line:
                         continue
                     if line.startswith("READY|"):
-                        log("Microphone is ready.")
+                        log("Microphone is ready. " + line[6:].strip())
+                        continue
+                    if line.startswith("INFO|"):
+                        log("listener: " + line[5:].strip())
                         continue
                     if not line.startswith("REC|"):
                         log("listener: " + line)
@@ -339,16 +369,15 @@ def main() -> int:
                 if proc.poll() is None:
                     proc.terminate()
             rc = proc.wait()
-            try:
-                err = (proc.stderr.read() or "").strip()
-            except Exception:
-                err = ""
-            log(f"Listener stopped (code {rc}). {err[-300:]}")
+            log(f"Listener stopped (code {rc}).")
             if rc != 0:
                 log(
-                    "Speech recognition did not start. Make sure Windows Speech is installed "
-                    "(Settings > Time and language > Speech). Or open the chat page in Chrome or Edge "
-                    "and turn on 'Hands-free (say Krishna)'. Trying again in 5 seconds..."
+                    "Speech recognition did not start. Check the message above. "
+                    "Make sure a microphone is connected and Windows Speech is installed "
+                    "(Settings > Time and language > Speech). Also allow desktop apps to use the microphone "
+                    "(Settings > Privacy & security > Microphone). "
+                    "Or open the chat page in Chrome or Edge and turn on 'Hands-free (say Krishna)'. "
+                    "Trying again in 5 seconds..."
                 )
             time.sleep(5)
     except KeyboardInterrupt:

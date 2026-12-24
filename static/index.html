@@ -397,12 +397,17 @@
       .replace(/\s+/g, " ")
       .trim();
   }
+  function speechLang() {
+    // Use an English accent for commands, even when Windows is in another language.
+    const l = navigator.language || "en-US";
+    return l.toLowerCase().startsWith("en") ? l : "en-IN";
+  }
   let voice = null;
   function pickVoice() {
     if (!("speechSynthesis" in window)) return;
     const voices = speechSynthesis.getVoices();
     if (!voices.length) return;
-    const lang = navigator.language || "en-US";
+    const lang = speechLang();
     voice = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang && v.lang.startsWith(lang.slice(0, 2))) || voices[0];
   }
   if ("speechSynthesis" in window) {
@@ -418,7 +423,7 @@
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(clean);
     if (voice) u.voice = voice;
-    u.lang = (voice && voice.lang) || navigator.language || "en-US";
+    u.lang = (voice && voice.lang) || speechLang();
     u.rate = 1.02;
     u.onstart = () => { speaking = true; };
     u.onend = () => { speaking = false; };
@@ -434,7 +439,7 @@
 
   if (SR) {
     recognition = new SR();
-    recognition.lang = navigator.language || "en-US";
+    recognition.lang = speechLang();
     recognition.interimResults = true;
     recognition.continuous = false;
     recognition.maxAlternatives = 1;
@@ -578,7 +583,7 @@
     hfAwait = false;
     try {
       hfRec = new SR();
-      hfRec.lang = navigator.language || "en-US";
+      hfRec.lang = speechLang();
       hfRec.continuous = true;
       hfRec.interimResults = true;
       hfRec.maxAlternatives = 1;
