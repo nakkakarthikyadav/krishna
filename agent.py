@@ -132,8 +132,8 @@ def available_models() -> list:
         ]
         skip_words = ("image", "tts", "audio", "embedding", "learnlm", "veo", "imagen")
         flash = [n for n in names if "flash" in n and not any(w in n for w in skip_words)]
-        # Prefer the newest stable flash models first.
-        flash.sort(key=lambda n: (not n.startswith("gemini-3"), "lite" in n, n), reverse=False)
+        # Prefer stable flash models, newest first. Preview models go last because they are often busy.
+        flash.sort(key=lambda n: (("preview" in n or "exp" in n), not n.startswith("gemini-3"), "lite" in n, n), reverse=False)
         for name in flash:
             if name not in models:
                 models.append(name)
@@ -149,6 +149,11 @@ def available_models() -> list:
 def _is_rate_limit(msg: str) -> bool:
     low = msg.lower()
     return " 429" in msg or "quota" in low or "rate limit" in low or "resource_exhausted" in low
+
+
+def _is_busy(msg: str) -> bool:
+    low = msg.lower()
+    return " 503" in msg or "high demand" in low or "overloaded" in low or "unavailable" in low
 
 
 def _build_body(contents: list, system_text: str, thinking_off: bool) -> dict:
@@ -177,6 +182,7 @@ def generate(contents: list, system_text: str) -> dict:
         models = ready
     last_error = None
     quota_error = None
+    busy_error = None
     for model in models:
         thinking_off = THINKING["supported"] is not False
         try:
@@ -210,11 +216,20 @@ def generate(contents: list, system_text: str) -> dict:
                 quota_error = quota_error or exc
                 _MODEL_COOLDOWN[model] = now + 600
                 continue
+            # A busy server (503) is often only a problem for one model. Try the next one.
+            if _is_busy(msg):
+                busy_error = busy_error or exc
+                _MODEL_COOLDOWN[model] = now + 60
+                continue
             raise
     if quota_error is not None:
         raise GeminiError(
             "All Gemini models have reached the free limit for now. "
             "Wait for the limit to reset, or use a new API key. " + str(quota_error)
+        )
+    if busy_error is not None:
+        raise GeminiError(
+            "All Gemini models are busy right now. Please try again in a minute. " + str(busy_error)
         )
     raise last_error or GeminiError("No usable Gemini model found.")
 
