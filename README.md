@@ -8,8 +8,9 @@ Krishna is a private AI voice assistant that runs on your Windows laptop. Call i
 - Laptop control: open apps (WhatsApp, Instagram, Chrome, Notepad, Calculator, Spotify and more), open websites, and send WhatsApp messages to saved contacts.
 - Look things up: search the web and read pages.
 - Chat: answer questions and explain things.
-- Files: list, read, write, find and search files in one allowed folder.
-- Code: write and fix code, and run commands if you turn on commands.
+- Laptop access: Krishna can use any folder on any drive and run PowerShell commands. If it has no tool for something (volume, brightness, screenshot, install an app, lock the screen), it uses PowerShell.
+- Files: list, read, write, find and search files anywhere on the laptop.
+- Code: write and fix code, and run commands.
 - Daily tasks: save notes and set reminders. Reminders pop up and are spoken aloud.
 - Spacebasic: book your lunch in the browser on your laptop, and check if the saved login still works.
 - WhatsApp and Instagram auto-reply bot: turn it on or off, change the fixed reply text, and read recent activity.
@@ -47,13 +48,13 @@ Krishna is a private AI voice assistant that runs on your Windows laptop. Call i
 1. Put this folder on your laptop, for example `C:\Users\YourName\krishna`.
 2. Copy `.env.example` to `.env`.
 3. Open `.env` in Notepad and paste your key after `GEMINI_API_KEY=`. Save the file.
-4. Optional: set `AGENT_WORKDIR` to the folder Krishna may read and change. If you leave it empty, Krishna can use your whole user folder (`C:\Users\YourName`).
-5. Double-click `start-krishna.bat` to test. A black window shows the log. Say **"Krishna, open WhatsApp"** and watch the log. Close the window to stop.
-6. Double-click `install-autostart.bat` once. Krishna now starts by itself, hidden, when you log in to Windows.
-   - After this, just say **"Krishna, open Instagram"**. You do not need to open anything.
+4. `AGENT_WORKDIR` is only the starting folder (`C:\Users\YourName` by default). On the laptop Krishna can read and change files in any folder on any drive.
+5. Double-click `start-krishna.bat` to start. A visible window shows the log, and the chat page opens by itself in your browser. Say **"Krishna, open WhatsApp"** and watch the log. Close the window to stop.
+6. Double-click `install-autostart.bat` once. Krishna now opens its window and the chat page by itself when you log in to Windows.
+   - After this, just say **"Krishna, open Instagram"**.
    - To stop it starting at login, run `remove-autostart.bat`.
-   - To start it now without the window, double-click `start-krishna.vbs`.
-7. Optional: open http://127.0.0.1:8765 in Edge or Chrome for the chat page with the microphone button. On the laptop this page does not ask for a password. `AGENT_PASSWORD` protects the Render page only.
+   - `start-krishna.vbs` also opens Krishna in a visible window with the chat page.
+7. The chat page is http://127.0.0.1:8765. On the laptop this page does not ask for a password. `AGENT_PASSWORD` protects the Render page only.
 
 If you double-click `start-krishna.bat` and there is no `.env`, it creates one and opens Notepad for you.
 
@@ -76,7 +77,7 @@ The agent can also open any app by its Start Menu name. To add your own app shor
 - Type in the box and press **Enter**. Use **Shift+Enter** for a new line.
 - Tap the **microphone** and speak. With "Send after voice" on, your words are sent when you stop speaking.
 - Turn on **Speak answers** to hear replies. Turn it off for silent use.
-- **Allow commands** lets Krishna run PowerShell commands inside the allowed folder. It is off by default.
+- **Allow commands** lets Krishna run PowerShell commands on the laptop. It is on by default in the chat page, and on by default for voice.
 - Each tool call shows as a small box above the answer. Click it to see the arguments and the result.
 - **New chat** clears the conversation. Krishna keeps your notes and reminders.
 
@@ -93,7 +94,7 @@ The agent can also open any app by its Start Menu name. To add your own app shor
 - `data/agent_data.json` - your saved notes and reminders.
 - `data/contacts.json` - your saved WhatsApp contacts.
 - `start-krishna.bat` - starts Krishna voice with a visible log window.
-- `start-krishna.vbs` - starts Krishna voice hidden in the background.
+- `start-krishna.vbs` - starts Krishna in a visible window with the chat page. Login autostart uses this.
 - `install-autostart.bat` / `remove-autostart.bat` - turn start-at-login on or off.
 - `start-krishna-autoreply.bat`, `start-spacebasic.bat`, `start-spacebasic-login.bat` - the other tools.
 - `render.yaml` - one-click deploy settings for Render (cloud copy).
@@ -102,8 +103,8 @@ The agent can also open any app by its Start Menu name. To add your own app shor
 
 - On the laptop, the server listens only on `127.0.0.1`. Other devices cannot reach it.
 - Anyone in the room who says "Krishna" can give a command. Set `KRISHNA_VOICE_ALLOW_COMMANDS=0` in `.env` to stop voice from running PowerShell commands. Opening apps, websites and sending WhatsApp messages still work.
-- File tools cannot go outside `AGENT_WORKDIR`.
-- Turn on "Allow commands" in the web page only when you need it. Commands run with your Windows user rights.
+- On the laptop Krishna has full access: any file, any folder, any drive, and PowerShell commands with your Windows user rights. It can open, change and delete things. Keep "Allow commands" off in the chat page when you do not need it.
+- In the cloud copy (Render) file tools stay inside `AGENT_WORKDIR` and commands are off.
 - Krishna sends your messages and tool results to Google's Gemini API to get answers. Do not send secrets you do not want to leave your laptop.
 
 ## Put the code on GitHub and deploy to Render

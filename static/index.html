@@ -161,7 +161,7 @@
     </div>
     <div class="options">
       <label><input type="checkbox" id="speakToggle" checked> Speak answers</label>
-      <label><input type="checkbox" id="commandsToggle"> Allow commands (PowerShell)</label>
+      <label><input type="checkbox" id="commandsToggle" checked> Allow commands (PowerShell)</label>
       <label><input type="checkbox" id="autoSendToggle" checked> Send after voice</label>
     </div>
     <div class="hint" id="hint"></div>
@@ -550,8 +550,8 @@
         dot.className = "dot bad";
         txt.textContent = "Missing GEMINI_API_KEY in .env";
       }
-      $("workdirPill").textContent = "Folder: " + data.workdir;
-      $("workdirPill").title = "Allowed folder for file tools: " + data.workdir;
+      $("workdirPill").textContent = "Full laptop access";
+      $("workdirPill").title = "Krishna can use any folder on the laptop. Home folder: " + data.workdir;
     } catch (e) {
       $("dot").className = "dot bad";
       $("statusText").textContent = "Server offline";
@@ -588,7 +588,7 @@
   });
   commandsToggle.addEventListener("change", () => {
     if (commandsToggle.checked) {
-      toast("Commands are on", "The agent can now run PowerShell commands in your allowed folder. Turn this off when you do not need it.");
+      toast("Commands are on", "Krishna can now run PowerShell commands on the laptop. Turn this off when you do not need it.");
     }
   });
 

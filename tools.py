@@ -34,13 +34,17 @@ def workdir() -> Path:
 
 
 def _resolve(path: str) -> Path:
-    """Resolve a user path and keep it inside the allowed folder."""
+    """Resolve a user path.
+
+    On the laptop Krishna can use any path on any drive (full access).
+    In the cloud copy the path stays inside the allowed folder.
+    """
     root = workdir()
     p = Path(path).expanduser()
     if not p.is_absolute():
         p = root / p
     p = p.resolve()
-    if p != root and root not in p.parents:
+    if _is_cloud() and p != root and root not in p.parents:
         raise ValueError(
             f"Path '{path}' is outside the allowed folder: {root}. "
             "Set AGENT_WORKDIR in .env to change that folder."
@@ -681,6 +685,31 @@ def _find_start_menu_shortcut(name: str):
     return best
 
 
+def _start_apps_id(name: str):
+    """Find any installed app (Start Menu, Store apps, games) by name."""
+    if platform.system() != "Windows":
+        return None
+    script = (
+        "$n = $env:KRISHNA_APP_NAME.ToLower(); "
+        "$apps = Get-StartApps; "
+        "$hit = $apps | Where-Object { $_.Name.ToLower() -eq $n } | Select-Object -First 1; "
+        "if (-not $hit) { $hit = $apps | Where-Object { $_.Name.ToLower().Contains($n) } | Select-Object -First 1 }; "
+        "if ($hit) { $hit.AppID }"
+    )
+    env = dict(os.environ)
+    env["KRISHNA_APP_NAME"] = name
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True, text=True, timeout=25, env=env,
+            encoding="utf-8", errors="replace",
+        )
+    except Exception:
+        return None
+    app_id = (proc.stdout or "").strip().splitlines()
+    return app_id[0].strip() if app_id and app_id[0].strip() else None
+
+
 def t_open_app(name: str) -> dict:
     """Open an app on the laptop by name."""
     blocked = _laptop_only()
@@ -727,6 +756,15 @@ def t_open_app(name: str) -> dict:
                 return {"ok": True, "app": name, "opened": fallback}
             return {"error": f"Could not open {name}: {exc}"}
         return {"ok": True, "app": name, "opened": target}
+
+    app_id = _start_apps_id(name)
+    if app_id:
+        target = "shell:AppsFolder\\" + app_id
+        try:
+            _open_target(target)
+            return {"ok": True, "app": name, "opened": target}
+        except Exception:
+            pass
 
     try:
         _open_target(name)
@@ -997,28 +1035,28 @@ TOOL_DECLARATIONS = [
     _fn("delete_contact", "Delete a saved contact by name.",
         {"name": {**_STR, "description": "Contact name to delete."}}, ["name"]),
     _fn("get_current_time", "Get the current local date and time on the user's laptop."),
-    _fn("list_files", "List files and folders in a folder. Path is relative to the allowed folder, or empty for the allowed folder itself.",
-        {"path": {**_STR, "description": "Folder path, relative or absolute inside the allowed folder."}}),
-    _fn("read_file", "Read the text of a file.",
+    _fn("list_files", "List files and folders in a folder. On the laptop any folder on any drive is allowed (for example 'C:\\Users\\Name\\Documents' or 'D:\\'). Path is relative to the home folder, or empty for the home folder itself.",
+        {"path": {**_STR, "description": "Folder path, relative or absolute on any drive."}}),
+    _fn("read_file", "Read the text of a file. On the laptop any path on any drive is allowed.",
         {"path": {**_STR, "description": "File path."},
          "start_line": {**_INT, "description": "First line to read (1-based). Default 1."},
          "max_lines": {**_INT, "description": "How many lines to read. Default 200."}},
         ["path"]),
-    _fn("write_file", "Create or change a text file. Writes inside the allowed folder only.",
+    _fn("write_file", "Create or change a text file. On the laptop any path on any drive is allowed.",
         {"path": {**_STR, "description": "File path."},
          "content": {**_STR, "description": "Full text to write."},
          "mode": {"type": "string", "enum": ["overwrite", "append"], "description": "overwrite (default) or append."}},
         ["path", "content"]),
-    _fn("find_files", "Find files and folders by name pattern (for example '*.pdf' or 'notes*').",
+    _fn("find_files", "Find files and folders by name pattern (for example '*.pdf' or 'notes*') in any folder on the laptop.",
         {"pattern": {**_STR, "description": "Glob pattern for names."},
-         "path": {**_STR, "description": "Folder to search in. Empty for the allowed folder."}},
+         "path": {**_STR, "description": "Folder to search in. Empty for the home folder."}},
         ["pattern"]),
-    _fn("search_text", "Search for text inside files in a folder. Skips binary and large files.",
+    _fn("search_text", "Search for text inside files in any folder on the laptop. Skips binary and large files.",
         {"query": {**_STR, "description": "Text to find (not case sensitive)."},
-         "path": {**_STR, "description": "Folder to search in. Empty for the allowed folder."},
+         "path": {**_STR, "description": "Folder to search in. Empty for the home folder."},
          "max_results": {**_INT, "description": "Maximum hits. Default 20."}},
         ["query"]),
-    _fn("run_command", "Run a PowerShell command on Windows (bash on other systems) in the allowed folder and return the output. Only works when the user turned on 'Allow commands'.",
+    _fn("run_command", "Run a PowerShell command on Windows (bash on other systems) with full access to the laptop. Use it for anything that has no other tool: open files or folders, change settings, volume, brightness, take a screenshot, lock the screen, start or stop programs, install apps, and so on. Only works when the user turned on 'Allow commands'.",
         {"command": {**_STR, "description": "Command to run."},
          "timeout": {**_INT, "description": "Timeout in seconds, at most 120."}},
         ["command"]),

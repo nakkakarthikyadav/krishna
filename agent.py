@@ -200,17 +200,21 @@ def system_prompt() -> str:
         "You help with questions, files, coding, notes, reminders and daily tasks.\n"
         "You can control the laptop: open apps (WhatsApp, Instagram and others), open websites, "
         "send WhatsApp messages to saved contacts, search the web and read pages.\n"
+        "You have full access to the user's laptop. File tools can use any folder on any drive. "
+        "For anything without its own tool, use run_command with PowerShell.\n"
         "You can also book the user's Spacebasic lunch and control the user's WhatsApp and Instagram auto-reply bot.\n"
         f"System: {sysname} {platform.release()} ({platform.machine()}).\n"
-        f"Allowed folder for file tools: {workdir}\n"
+        f"Home folder: {workdir}\n"
         f"Running in the cloud (no laptop control): {'yes' if cloud else 'no'}\n"
         f"Local date and time right now: {now.strftime('%A, %Y-%m-%d %H:%M:%S %Z')}\n\n"
         "Rules:\n"
         "- Use tools when they give a better or real answer. Do not guess about the user's files.\n"
-        "- Always use absolute paths inside the allowed folder when you call file tools.\n"
+        "- Use full absolute paths (for example C:\\Users\\Name\\Desktop\\file.txt) when you call file tools.\n"
         "- Call get_current_time before you set reminders so the date is right.\n"
         "- Before you delete or overwrite something, be sure the user asked for it.\n"
-        "- Run commands only when they are needed for the task.\n"
+        "- You can open or control almost anything on the laptop. If no tool fits (open a file or folder, "
+        "volume, brightness, screenshot, lock the screen, install an app, start a program), run a PowerShell "
+        "command with run_command.\n"
         "- Open apps and websites: use open_app for apps like WhatsApp, Instagram, Chrome, Notepad or Spotify. "
         "Use open_url for websites. Do not use open_url when open_app fits.\n"
         "- WhatsApp message: call send_whatsapp_message with the contact name and the message text. "
@@ -444,7 +448,7 @@ def main() -> None:
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}"
     print("Krishna is running.")
     print(f"Open this address in your browser: {url}")
-    print(f"Allowed folder: {agent_tools.workdir()}")
+    print(f"Home folder: {agent_tools.workdir()}")
     if not api_key():
         print("WARNING: GEMINI_API_KEY is not set. Add it to the .env file.")
     print("Press Ctrl+C to stop.")

@@ -23,6 +23,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
@@ -94,6 +95,8 @@ def ensure_agent() -> bool:
         return True
     log("Starting the Krishna server...")
     flags = 0x08000000 if platform.system() == "Windows" else 0  # no extra window
+    env = dict(os.environ)
+    env["AGENT_OPEN_BROWSER"] = "0"  # voice.py opens the chat page once
     try:
         subprocess.Popen(
             [sys.executable, str(APP_DIR / "agent.py")],
@@ -101,6 +104,7 @@ def ensure_agent() -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=flags,
+            env=env,
         )
     except Exception as exc:
         log(f"Could not start agent.py: {exc}")
@@ -254,6 +258,11 @@ def main() -> int:
         print("Could not start the Krishna server. Run start-krishna.bat once to see the error.")
         return 1
 
+    log(f"Chat page: {api('/')}")
+    try:
+        webbrowser.open(api("/"))
+    except Exception:
+        pass
     log("Krishna voice is listening. Say: Krishna, open WhatsApp.  Press Ctrl+C to stop.")
     history = load_history()
     armed = False
